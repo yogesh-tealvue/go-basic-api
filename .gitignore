@@ -1,0 +1,29 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# `go test -c` output
+*.test
+
+# Coverage
+*.out
+coverage.txt
+coverage.html
+
+# `make build`
+/bin/
+
+# Go workspace (this repo is a single module)
+go.work
+go.work.sum
+
+# JetBrains / GoLand
+.idea/
+*.iml
+
+# Other editors and OS files
+.vscode/
+.DS_Store

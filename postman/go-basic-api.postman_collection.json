@@ -1,0 +1,247 @@
+{
+  "info": {
+    "_postman_id": "7ba2c0de-4f11-4a22-9b33-8080c0ffee01",
+    "name": "Go Basic API",
+    "description": "Books CRUD plus a health check for the Go server in this repo.\n\nStart the server (`go run ./cmd/server`), then send these requests from top to bottom, or run the whole collection with the Collection Runner.\n\n`baseUrl` defaults to http://localhost:8080. Change it if you set PORT.\n\n`4. Create book` saves the new id into the collection variable `bookId`. Get, update, and delete call `/books/{{bookId}}`, so they follow the book you just created.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "description": "Origin of the running server, with no trailing slash."
+    },
+    {
+      "key": "bookId",
+      "value": "",
+      "description": "Filled by '4. Create book' from the JSON id field."
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Health",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('body says ok', function () {",
+              "    pm.expect(pm.response.json().status).to.eql('ok');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health",
+        "description": "Liveness check. Expect 200 and {\"status\":\"ok\"}. This request does not read the book store."
+      }
+    },
+    {
+      "name": "2. List books",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('body is a JSON array', function () {",
+              "    pm.expect(pm.response.json()).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/books",
+        "description": "Every book, oldest id first. A fresh server returns []. Send this again after creating a book to see it in the list. Restarting the server clears the list."
+      }
+    },
+    {
+      "name": "3. Create book (missing title)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 400', function () {",
+              "    pm.response.to.have.status(400);",
+              "});",
+              "pm.test('error says title is required', function () {",
+              "    pm.expect(pm.response.json().error).to.eql('title is required');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"author\": \"Ada Lovelace\",\n  \"year\": 1843\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/books",
+        "description": "Validation example. title is required, so the server answers 400 with {\"error\":\"title is required\"}. This request does not change bookId."
+      }
+    },
+    {
+      "name": "4. Create book",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 201', function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "const book = pm.response.json();",
+              "pm.test('response has an id', function () {",
+              "    pm.expect(book.id).to.be.a('string').and.not.empty;",
+              "});",
+              "pm.collectionVariables.set('bookId', String(book.id));",
+              "console.log('saved bookId=' + book.id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"The Go Programming Language\",\n  \"author\": \"Alan Donovan and Brian Kernighan\",\n  \"year\": 2015\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/books",
+        "description": "Creates a book. Expect 201 and a JSON body that includes the server-assigned id, createdAt, and updatedAt. The test script stores that id in the collection variable bookId for the next requests. The Location header is /books/{id}."
+      }
+    },
+    {
+      "name": "5. Get book",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('id matches the created book', function () {",
+              "    const book = pm.response.json();",
+              "    pm.expect(book.id).to.eql(pm.collectionVariables.get('bookId'));",
+              "    pm.expect(book.title).to.eql('The Go Programming Language');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/books/{{bookId}}",
+        "description": "Fetches the book created above. Expect 200 and the same id. If you see 404, run '4. Create book' again (a server restart clears memory, so the old id is gone)."
+      }
+    },
+    {
+      "name": "6. Update book",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('author was replaced', function () {",
+              "    const book = pm.response.json();",
+              "    pm.expect(book.id).to.eql(pm.collectionVariables.get('bookId'));",
+              "    pm.expect(book.author).to.eql('Alan A. A. Donovan and Brian W. Kernighan');",
+              "    pm.expect(book.year).to.eql(2015);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"The Go Programming Language\",\n  \"author\": \"Alan A. A. Donovan and Brian W. Kernighan\",\n  \"year\": 2015\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/books/{{bookId}}",
+        "description": "Replaces title, author, and year. All three fields are required. Expect 200 and the stored book, with the same id and a new updatedAt. A missing id is 404."
+      }
+    },
+    {
+      "name": "7. Delete book",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 204', function () {",
+              "    pm.response.to.have.status(204);",
+              "});",
+              "pm.test('body is empty', function () {",
+              "    pm.expect(pm.response.text()).to.eql('');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{baseUrl}}/books/{{bookId}}",
+        "description": "Deletes the book. Expect 204 and an empty body. A second delete of the same id is 404 with {\"error\":\"book not found\"}."
+      }
+    }
+  ]
+}
