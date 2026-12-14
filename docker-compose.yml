@@ -1,0 +1,17 @@
+# Optional Postgres for machines that do not already have one.
+# The usual path is a local Postgres you manage in pgAdmin.
+# If port 5432 is already in use, this compose file will not start.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: go_basic_api
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

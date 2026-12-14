@@ -1,10 +1,7 @@
-// Package store keeps books in memory for the life of the process.
-// Restarting the server clears them. That is the whole persistence story,
-// so the program can run with no database installed.
 package store
 
 import (
-	"errors"
+	"context"
 	"sort"
 	"strconv"
 	"sync"
@@ -13,11 +10,10 @@ import (
 	"github.com/yogesh-tealvue/go-basic-api/internal/models"
 )
 
-// ErrNotFound means the id is not in the store.
-// Handlers map it to HTTP 404. The text is the JSON error message.
-var ErrNotFound = errors.New("book not found")
-
-// Memory is a concurrency-safe book collection.
+// Memory is a concurrency-safe book collection kept in the process.
+//
+// Handler tests use it so `go test` does not need Postgres. The server
+// itself uses Postgres.
 //
 // Each HTTP request runs on its own goroutine. The map and the id counter
 // are shared by those goroutines, so every access goes through mu.
@@ -36,36 +32,38 @@ type Memory struct {
 	books  map[string]models.Book
 }
 
-// New returns an empty store.
-func New() *Memory {
+// NewMemory returns an empty in-memory store.
+func NewMemory() *Memory {
 	return &Memory{books: make(map[string]models.Book)}
 }
 
 // List returns every book, oldest id first.
-// The slice is a copy: a caller can change the result without changing
-// what the store holds. Book fields are strings, ints, and times, so
-// copying the struct is a full copy.
-func (m *Memory) List() []models.Book {
+func (m *Memory) List(ctx context.Context) ([]models.Book, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	// A nil slice encodes as JSON null. An empty slice encodes as [].
-	// An empty catalog should look like an empty list.
 	out := make([]models.Book, 0, len(m.books))
 	for _, book := range m.books {
 		out = append(out, book)
 	}
 	// Map iteration order is deliberately random. Sorting makes two GETs
-	// return the same order, which is what a person (and a test) expects.
-	// Compare the numeric value so id "10" sorts after "2", not after "1".
+	// return the same order. Compare the numeric value so id "10" sorts
+	// after "2", which matches ORDER BY id in the Postgres store.
 	sort.Slice(out, func(i, j int) bool {
 		return lessID(out[i].ID, out[j].ID)
 	})
-	return out
+	return out, nil
 }
 
 // Get returns a copy of the book with this id.
-func (m *Memory) Get(id string) (models.Book, error) {
+func (m *Memory) Get(ctx context.Context, id string) (models.Book, error) {
+	if err := ctx.Err(); err != nil {
+		return models.Book{}, err
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -78,13 +76,17 @@ func (m *Memory) Get(id string) (models.Book, error) {
 
 // Create assigns an id and timestamps and stores the book.
 // The handler has already validated the input.
-func (m *Memory) Create(in models.BookInput) models.Book {
+//
+// IDs are decimal strings starting at "1". They are strings because URL
+// path values and JSON are text. Postgres BIGSERIAL values are formatted
+// the same way, so clients cannot tell which store answered.
+func (m *Memory) Create(ctx context.Context, in models.BookInput) (models.Book, error) {
+	if err := ctx.Err(); err != nil {
+		return models.Book{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// IDs are decimal strings starting at "1". They are strings because
-	// URL path values and JSON are text. A future store could use UUIDs
-	// and the handlers would stay the same.
 	m.nextID++
 	now := time.Now().UTC()
 	book := models.Book{
@@ -96,12 +98,15 @@ func (m *Memory) Create(in models.BookInput) models.Book {
 		UpdatedAt: now,
 	}
 	m.books[book.ID] = book
-	return book
+	return book, nil
 }
 
 // Update replaces title, author, and year. ID and CreatedAt stay as they
 // were; UpdatedAt moves forward. PUT means "store this version of the book".
-func (m *Memory) Update(id string, in models.BookInput) (models.Book, error) {
+func (m *Memory) Update(ctx context.Context, id string, in models.BookInput) (models.Book, error) {
+	if err := ctx.Err(); err != nil {
+		return models.Book{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -121,7 +126,10 @@ func (m *Memory) Update(id string, in models.BookInput) (models.Book, error) {
 
 // Delete removes the book. Deleting an unknown id is ErrNotFound,
 // so a second delete of the same id is a 404 rather than a silent success.
-func (m *Memory) Delete(id string) error {
+func (m *Memory) Delete(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

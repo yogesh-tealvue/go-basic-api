@@ -8,14 +8,15 @@ import (
 	"github.com/yogesh-tealvue/go-basic-api/internal/store"
 )
 
-// Books is the HTTP adapter for the in-memory book store.
-// The same pointer is used for every request. The store locks itself.
+// Books is the HTTP adapter for a book store.
+// The server passes a Postgres store. Unit tests pass an in-memory one.
+// The handlers only see the Store interface, so the SQL stays in the store.
 type Books struct {
-	store *store.Memory
+	store store.Store
 }
 
 // NewBooks wires the book routes to a store.
-func NewBooks(s *store.Memory) *Books {
+func NewBooks(s store.Store) *Books {
 	return &Books{store: s}
 }
 
@@ -36,9 +37,15 @@ func (h *Books) Register(mux *http.ServeMux) {
 }
 
 func (h *Books) list(w http.ResponseWriter, r *http.Request) {
+	// r.Context() is canceled when the client disconnects. The store
+	// stops the query (Postgres) or skips the work (memory).
+	books, err := h.store.List(r.Context())
+	if writeStoreError(w, err, "list books") {
+		return
+	}
 	// 200 and a JSON array. The store returns an empty slice, so a catalog
 	// with no books is [] rather than null.
-	writeJSON(w, http.StatusOK, h.store.List())
+	writeJSON(w, http.StatusOK, books)
 }
 
 func (h *Books) create(w http.ResponseWriter, r *http.Request) {
@@ -46,17 +53,20 @@ func (h *Books) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return // decodeBook already wrote 400 or 413
 	}
-	book := h.store.Create(in)
+	book, err := h.store.Create(r.Context(), in)
+	if writeStoreError(w, err, "create book") {
+		return
+	}
 	// Location is the URL of the new book. The body is the stored record,
-	// including the id the server just assigned, so a client can save the
-	// id without a second request. 201 Created is the status for that.
+	// including the id the store assigned, so a client can save the id
+	// without a second request. 201 Created is the status for that.
 	w.Header().Set("Location", "/books/"+book.ID)
 	writeJSON(w, http.StatusCreated, book)
 }
 
 func (h *Books) get(w http.ResponseWriter, r *http.Request) {
-	book, err := h.store.Get(r.PathValue("id"))
-	if responded := writeStoreError(w, err, "get book"); responded {
+	book, err := h.store.Get(r.Context(), r.PathValue("id"))
+	if writeStoreError(w, err, "get book") {
 		return
 	}
 	writeJSON(w, http.StatusOK, book)
@@ -70,16 +80,16 @@ func (h *Books) update(w http.ResponseWriter, r *http.Request) {
 	// 200 returns the stored book so the client can see the new updatedAt.
 	// The id in the URL is the one that is updated; an id in the JSON is
 	// rejected as an unknown field before we get here.
-	book, err := h.store.Update(r.PathValue("id"), in)
-	if responded := writeStoreError(w, err, "update book"); responded {
+	book, err := h.store.Update(r.Context(), r.PathValue("id"), in)
+	if writeStoreError(w, err, "update book") {
 		return
 	}
 	writeJSON(w, http.StatusOK, book)
 }
 
 func (h *Books) delete(w http.ResponseWriter, r *http.Request) {
-	err := h.store.Delete(r.PathValue("id"))
-	if responded := writeStoreError(w, err, "delete book"); responded {
+	err := h.store.Delete(r.Context(), r.PathValue("id"))
+	if writeStoreError(w, err, "delete book") {
 		return
 	}
 	// 204 No Content means the delete worked and there is nothing to send

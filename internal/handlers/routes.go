@@ -10,7 +10,7 @@ import (
 // NewMux registers every route the API serves.
 // The binary and the tests both call this, so a new route shows up in
 // both places from one edit.
-func NewMux(books *store.Memory) *http.ServeMux {
+func NewMux(books store.Store) *http.ServeMux {
 	mux := http.NewServeMux()
 	NewBooks(books).Register(mux)
 	mux.HandleFunc("GET /health", Health)

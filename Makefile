@@ -1,5 +1,5 @@
 # Everyday commands. Run them from the repository root.
-.PHONY: run test vet fmt build
+.PHONY: run test vet fmt build migrate-up migrate-down
 
 # Start the API. PORT defaults to 8080 inside the program.
 run:
@@ -21,3 +21,11 @@ fmt:
 build:
 	mkdir -p bin
 	go build -o bin/server ./cmd/server
+
+# Apply pending SQL migrations. DATABASE_URL must be set.
+migrate-up:
+	go run ./cmd/migrate up
+
+# Roll back the most recent migration. DATABASE_URL must be set.
+migrate-down:
+	go run ./cmd/migrate down

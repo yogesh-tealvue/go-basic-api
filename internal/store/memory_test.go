@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"strconv"
 	"sync"
 	"testing"
@@ -13,32 +14,41 @@ func sample(title string) models.BookInput {
 }
 
 func TestListEmpty(t *testing.T) {
-	if got := New().List(); len(got) != 0 {
+	got, err := NewMemory().List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
 		t.Fatalf("List() length = %d, want 0", len(got))
 	}
 }
 
 func TestGetMissing(t *testing.T) {
-	_, err := New().Get("1")
+	_, err := NewMemory().Get(context.Background(), "1")
 	if err != ErrNotFound {
 		t.Fatalf("Get() error = %v, want ErrNotFound", err)
 	}
 }
 
 func TestUpdateAndDeleteMissing(t *testing.T) {
-	s := New()
-	if _, err := s.Update("1", sample("t")); err != ErrNotFound {
+	s := NewMemory()
+	ctx := context.Background()
+	if _, err := s.Update(ctx, "1", sample("t")); err != ErrNotFound {
 		t.Fatalf("Update() error = %v, want ErrNotFound", err)
 	}
-	if err := s.Delete("1"); err != ErrNotFound {
+	if err := s.Delete(ctx, "1"); err != ErrNotFound {
 		t.Fatalf("Delete() error = %v, want ErrNotFound", err)
 	}
 }
 
 func TestUpdatePreservesIDAndCreatedAt(t *testing.T) {
-	s := New()
-	created := s.Create(sample("Notes"))
-	updated, err := s.Update(created.ID, models.BookInput{
+	s := NewMemory()
+	ctx := context.Background()
+	created, err := s.Create(ctx, sample("Notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.Update(ctx, created.ID, models.BookInput{
 		Title:  "Notes, revised",
 		Author: "Ada Lovelace",
 		Year:   1844,
@@ -61,33 +71,47 @@ func TestUpdatePreservesIDAndCreatedAt(t *testing.T) {
 }
 
 func TestDeleteThenGet(t *testing.T) {
-	s := New()
-	book := s.Create(sample("Notes"))
-	if err := s.Delete(book.ID); err != nil {
+	s := NewMemory()
+	ctx := context.Background()
+	book, err := s.Create(ctx, sample("Notes"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(book.ID); err != ErrNotFound {
+	if err := s.Delete(ctx, book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, book.ID); err != ErrNotFound {
 		t.Fatalf("second Delete() error = %v, want ErrNotFound", err)
 	}
-	if _, err := s.Get(book.ID); err != ErrNotFound {
+	if _, err := s.Get(ctx, book.ID); err != ErrNotFound {
 		t.Fatalf("Get() after delete error = %v, want ErrNotFound", err)
 	}
 }
 
 func TestConcurrentCreate(t *testing.T) {
-	s := New()
+	s := NewMemory()
 	const n = 100
 	var wg sync.WaitGroup
+	errCh := make(chan error, n)
 	wg.Add(n)
 	for i := 0; i < n; i++ {
 		go func() {
 			defer wg.Done()
-			s.Create(sample("t"))
+			if _, err := s.Create(context.Background(), sample("t")); err != nil {
+				errCh <- err
+			}
 		}()
 	}
 	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatal(err)
+	}
 
-	books := s.List()
+	books, err := s.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(books) != n {
 		t.Fatalf("List() length = %d, want %d", len(books), n)
 	}
@@ -106,29 +130,42 @@ func TestConcurrentCreate(t *testing.T) {
 }
 
 func TestConcurrentReadWrite(t *testing.T) {
-	s := New()
-	first := s.Create(sample("t"))
+	s := NewMemory()
+	ctx := context.Background()
+	first, err := s.Create(ctx, sample("t"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var wg sync.WaitGroup
 	for i := 0; i < 40; i++ {
 		wg.Add(3)
 		go func() {
 			defer wg.Done()
-			s.Create(sample("t"))
+			_, _ = s.Create(ctx, sample("t"))
 		}()
 		go func() {
 			defer wg.Done()
-			_, _ = s.Get(first.ID)
-			_ = s.List()
+			_, _ = s.Get(ctx, first.ID)
+			_, _ = s.List(ctx)
 		}()
 		go func() {
 			defer wg.Done()
-			_, _ = s.Update(first.ID, sample("u"))
+			_, _ = s.Update(ctx, first.ID, sample("u"))
 		}()
 	}
 	wg.Wait()
 
-	if _, err := s.Get(first.ID); err != nil {
+	if _, err := s.Get(ctx, first.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s := NewMemory()
+	if _, err := s.List(ctx); err == nil {
+		t.Fatal("List() error = nil, want context.Canceled")
 	}
 }

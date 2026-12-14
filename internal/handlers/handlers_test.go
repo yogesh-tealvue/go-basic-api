@@ -17,7 +17,7 @@ import (
 // Requests go through http.ServeMux so the test covers method patterns
 // and PathValue, not only the handler function in isolation.
 func newTestMux() http.Handler {
-	return NewMux(store.New())
+	return NewMux(store.NewMemory())
 }
 
 func do(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
