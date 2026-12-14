@@ -27,3 +27,6 @@ go.work.sum
 # Other editors and OS files
 .vscode/
 .DS_Store
+
+# Local connection strings
+.env
